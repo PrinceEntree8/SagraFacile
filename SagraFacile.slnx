@@ -13,5 +13,6 @@
         <Project Path="tests/SagraFacile.Application.Tests/SagraFacile.Application.Tests.csproj" />
         <Project Path="tests/SagraFacile.Infrastructure.Tests/SagraFacile.Infrastructure.Tests.csproj" />
         <Project Path="tests/SagraFacile.Tests.Smoke/SagraFacile.Tests.Smoke.csproj" />
+        <Project Path="tests/SagraFacile.WebClient.Tests/SagraFacile.WebClient.Tests.csproj" />
     </Folder>
 </Solution>

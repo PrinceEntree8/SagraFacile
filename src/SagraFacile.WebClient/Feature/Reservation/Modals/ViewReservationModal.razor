@@ -62,7 +62,8 @@
                 {
                     <button type="button" class="btn btn-outline-secondary ms-auto me-2"
                             data-bs-toggle="modal"
-                            data-bs-target="#reservationEditModal">
+                            data-bs-target="#reservationEditModal"
+                            @onclick="StartEditing">
                         <i class="bi bi-pencil"></i> @L["Receptionist_ActionEdit"]
                     </button>
                 }
@@ -72,7 +73,7 @@
     </div>
 </div>
 
-<EditReservationModal Reservation="Reservation" />
+<EditReservationModal Reservation="_editedReservation" />
 
 @code {
     [Parameter]
@@ -84,6 +85,15 @@
     [Parameter] public EventCallback OnSeat { get; set; }
     [Parameter] public EventCallback OnRestore { get; set; }
     [Parameter] public bool IsActionDisabled { get; set; }
+
+    /// <summary>
+    /// The copy being edited. It stays the same while <see cref="Reservation"/> follows live updates,
+    /// so they neither reset the form nor hide that the user started from outdated values.
+    /// </summary>
+    private ReservationDto? _editedReservation;
+
+    // A new instance makes the form start from the current values, even for the same reservation.
+    private void StartEditing() => _editedReservation = Reservation is null ? null : Reservation with { };
 
     private string WaitingTimeFormatted
     {
