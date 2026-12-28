@@ -176,15 +176,14 @@ else
 
     private async Task SelectReservation(ReservationDto reservation)
     {
-        // A new instance makes the edit form start from the current values, even for the same reservation.
-        selectedReservation = reservation with { };
+        selectedReservation = reservation;
         StateHasChanged();
         await RefreshSelectedAsync();
     }
 
     private async Task RefreshSelectedAsync()
     {
-        if (selectedReservation is not { Id: var id } previous)
+        if (selectedReservation is not { Id: var id })
             return;
 
         try
@@ -193,9 +192,7 @@ else
             if (sortedReservations.ContainsKey(id))
                 sortedReservations[id] = latest;
 
-            // Replacing the instance resets the edit form, so only do it when something changed.
-            if (selectedReservation?.Id == id
-                && (latest.Version != previous.Version || latest.Notes != previous.Notes))
+            if (selectedReservation?.Id == id)
                 selectedReservation = latest;
 
             await InvokeAsync(StateHasChanged);
@@ -271,7 +268,8 @@ else
             calledAt is null ? 0 : 1,
             TimeSpan.Zero,
             calledAt is null ? null : TimeSpan.Zero,
-            Version: 0);
+            // Unknown until reloaded: an edit based on this incomplete copy must be rejected.
+            Version: -1);
     }
 
     private void PatchReservationStatus(ReservationStatusChangedNotification r)
