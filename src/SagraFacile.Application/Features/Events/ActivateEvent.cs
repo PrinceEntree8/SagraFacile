@@ -21,9 +21,8 @@ public static class ActivateEvent
             if (ev == null)
                 return new Result(false, "Event not found");
 
-            await _repository.DeactivateAllAsync(cancellationToken);
-            ev.IsActive = true;
-            await _repository.SaveChangesAsync(cancellationToken);
+            if (!await _repository.ActivateAsync(command.EventId, cancellationToken))
+                return new Result(false, "Event not found");
 
             return new Result(true, $"Event '{ev.Name}' activated");
         }

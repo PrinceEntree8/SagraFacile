@@ -139,6 +139,13 @@ public class ReservationRepository : IReservationRepository, IAsyncDisposable
 
     public async Task SaveChangesAsync(CancellationToken cancellationToken)
     {
+        // Version is the optimistic concurrency token: it only detects conflicts if every update changes it.
+        foreach (var entry in db.ChangeTracker.Entries<Reservation>())
+        {
+            if (entry.State == EntityState.Modified)
+                entry.Entity.Version++;
+        }
+
         try
         {
             await db.SaveChangesAsync(cancellationToken);

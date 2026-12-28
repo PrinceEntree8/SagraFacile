@@ -24,10 +24,34 @@ public class EventRepository : IEventRepository, IAsyncDisposable
     public async Task AddAsync(Event ev, CancellationToken cancellationToken)
         => await _db.Events.AddAsync(ev, cancellationToken);
 
-    public Task DeactivateAllAsync(CancellationToken cancellationToken)
-        => _db.Events
-            .Where(e => e.IsActive)
+    public async Task<bool> ActivateAsync(int id, CancellationToken cancellationToken)
+    {
+        await using var transaction = await _db.Database.BeginTransactionAsync(cancellationToken);
+
+        // Serializes activations across app instances; released when the transaction ends.
+        if (_db.Database.IsNpgsql())
+        {
+            await _db.Database.ExecuteSqlAsync(
+                $"SELECT pg_advisory_xact_lock(hashtext('event_activation'))",
+                cancellationToken);
+        }
+
+        // Deactivate first: the unique index on IsActive allows only one active event at a time.
+        await _db.Events
+            .Where(e => e.IsActive && e.Id != id)
             .ExecuteUpdateAsync(s => s.SetProperty(e => e.IsActive, false), cancellationToken);
+
+        var activated = await _db.Events
+            .Where(e => e.Id == id)
+            .ExecuteUpdateAsync(s => s.SetProperty(e => e.IsActive, true), cancellationToken);
+
+        // The event no longer exists: roll back so the current one stays active.
+        if (activated == 0)
+            return false;
+
+        await transaction.CommitAsync(cancellationToken);
+        return true;
+    }
 
     public Task SaveChangesAsync(CancellationToken cancellationToken)
         => _db.SaveChangesAsync(cancellationToken);

@@ -49,6 +49,7 @@ public static class VoidReservation
                 return new ReservationCommandResponse(false, null, "This reservation was modified by another user. Please refresh and try again.");
             }
 
+            // The change is committed: notify even if the caller has disconnected.
             notifier.EnqueueStatusChangedAsync(new ReservationStatusChangedNotification(
                 reservation.Id,
                 reservation.SequenceNumber,
@@ -57,7 +58,7 @@ public static class VoidReservation
                 NewStatus: ReservationStatus.Voided,
                 OldStatus: oldStatus,
                 CallCount: null
-            ), cancellationToken).Forget();
+            ), CancellationToken.None).Forget();
 
             return new ReservationCommandResponse(true, ReservationDtoMapper.Map(reservation),
                 $"Reservation {reservation.SequenceNumber} voided successfully");

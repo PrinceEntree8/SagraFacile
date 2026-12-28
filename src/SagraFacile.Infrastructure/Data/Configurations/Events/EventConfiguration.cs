@@ -16,6 +16,11 @@ public class EventConfiguration : IEntityTypeConfiguration<Event>
         entity.Property(e => e.Description).HasMaxLength(1000);
         entity.Property(e => e.Currency).IsRequired().HasMaxLength(10);
         entity.Property(e => e.CurrencySymbol).IsRequired().HasMaxLength(5);
+        // At most one event can be active.
+        entity.HasIndex(e => e.IsActive)
+            .IsUnique()
+            .HasFilter("\"IsActive\"")
+            .HasDatabaseName("IX_Events_SingleActive");
         entity.Property(e => e.AdditionalOptions)
             .HasColumnType("jsonb")
             .HasConversion(

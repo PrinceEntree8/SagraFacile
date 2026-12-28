@@ -8,6 +8,10 @@ public interface IEventRepository
     Task<List<Event>> GetAllOrderedByDateDescAsync(CancellationToken cancellationToken);
     Task<Event?> GetActiveAsync(CancellationToken cancellationToken);
     Task AddAsync(Event ev, CancellationToken cancellationToken);
-    Task DeactivateAllAsync(CancellationToken cancellationToken);
+    /// <summary>
+    /// Atomically makes the given event the only active one.
+    /// Returns false, leaving the active event unchanged, if the event does not exist.
+    /// </summary>
+    Task<bool> ActivateAsync(int id, CancellationToken cancellationToken);
     Task SaveChangesAsync(CancellationToken cancellationToken);
 }

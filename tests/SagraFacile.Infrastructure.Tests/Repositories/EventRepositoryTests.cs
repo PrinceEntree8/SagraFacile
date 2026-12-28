@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using SagraFacile.Domain.Features.Events;
 using SagraFacile.Infrastructure.Repositories;
 using SagraFacile.Infrastructure.Tests;
@@ -47,24 +48,56 @@ public class EventRepositoryTests
     }
 
     [Fact]
-    public async Task DeactivateAllAsync_SetsIsActiveFalseForAllActiveEvents()
+    public async Task ActivateAsync_SwitchesTheActiveEvent()
     {
-        // Arrange
         using var factory = new TestDbContextFactory();
         await using var repo = new EventRepository(factory);
 
-        await repo.AddAsync(new Event { Name = "E1", IsActive = true, Date = DateTime.UtcNow, Currency = "EUR", CurrencySymbol = "€" }, CancellationToken.None);
-        await repo.AddAsync(new Event { Name = "E2", IsActive = true, Date = DateTime.UtcNow, Currency = "EUR", CurrencySymbol = "€" }, CancellationToken.None);
-        await repo.SaveChangesAsync(CancellationToken.None);
+        Assert.True(await repo.ActivateAsync(1, CancellationToken.None));
+        Assert.True(await repo.ActivateAsync(2, CancellationToken.None));
 
-        // Act
-        await repo.DeactivateAllAsync(CancellationToken.None);
+        Assert.Equal([2], await GetActiveIdsAsync(factory));
+    }
 
-        // Open a new repository instance to verify the bulk update was persisted
-        await using var repo2 = new EventRepository(factory);
-        var events = await repo2.GetAllOrderedByDateDescAsync(CancellationToken.None);
+    [Fact]
+    public async Task ActivateAsync_AlreadyActiveEvent_StaysActive()
+    {
+        using var factory = new TestDbContextFactory();
+        await using var repo = new EventRepository(factory);
 
-        // Assert
-        Assert.All(events, e => Assert.False(e.IsActive));
+        Assert.True(await repo.ActivateAsync(1, CancellationToken.None));
+        Assert.True(await repo.ActivateAsync(1, CancellationToken.None));
+
+        Assert.Equal([1], await GetActiveIdsAsync(factory));
+    }
+
+    [Fact]
+    public async Task ActivateAsync_MissingEvent_KeepsTheCurrentOneActive()
+    {
+        using var factory = new TestDbContextFactory();
+        await using var repo = new EventRepository(factory);
+        await repo.ActivateAsync(1, CancellationToken.None);
+
+        Assert.False(await repo.ActivateAsync(999, CancellationToken.None));
+
+        Assert.Equal([1], await GetActiveIdsAsync(factory));
+    }
+
+    [Fact]
+    public async Task SaveChangesAsync_SecondActiveEvent_IsRejectedByTheDatabase()
+    {
+        using var factory = new TestDbContextFactory();
+        await using var repo = new EventRepository(factory);
+        await repo.ActivateAsync(1, CancellationToken.None);
+
+        await repo.AddAsync(new Event { Name = "Second", IsActive = true, Date = DateTime.UtcNow, Currency = "EUR", CurrencySymbol = "€" }, CancellationToken.None);
+
+        await Assert.ThrowsAsync<DbUpdateException>(() => repo.SaveChangesAsync(CancellationToken.None));
+    }
+
+    private static async Task<List<int>> GetActiveIdsAsync(TestDbContextFactory factory)
+    {
+        await using var db = factory.CreateDbContext();
+        return await db.Events.Where(e => e.IsActive).Select(e => e.Id).ToListAsync();
     }
 }

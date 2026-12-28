@@ -16,20 +16,19 @@ public class ActivateEventHandlerTests
     }
 
     [Fact]
-    public async Task Handle_ExistingEvent_DeactivatesAllAndActivatesTarget()
+    public async Task Handle_ExistingEvent_ActivatesTarget()
     {
         // Arrange
         var ev = new Event { Id = 5, Name = "Test", IsActive = false };
         _repository.GetByIdAsync(5, Arg.Any<CancellationToken>()).Returns(ev);
+        _repository.ActivateAsync(5, Arg.Any<CancellationToken>()).Returns(true);
 
         // Act
         var result = await _handler.Handle(new ActivateEvent.Command(5), CancellationToken.None);
 
         // Assert
         Assert.True(result.Success);
-        Assert.True(ev.IsActive);
-        await _repository.Received(1).DeactivateAllAsync(Arg.Any<CancellationToken>());
-        await _repository.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _repository.Received(1).ActivateAsync(5, Arg.Any<CancellationToken>());
     }
 
     [Fact]
@@ -44,6 +43,18 @@ public class ActivateEventHandlerTests
         // Assert
         Assert.False(result.Success);
         Assert.Equal("Event not found", result.Message);
-        await _repository.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
+        await _repository.DidNotReceive().ActivateAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task Handle_EventDeletedBeforeActivation_ReturnsFailure()
+    {
+        _repository.GetByIdAsync(5, Arg.Any<CancellationToken>()).Returns(new Event { Id = 5, Name = "Test" });
+        _repository.ActivateAsync(5, Arg.Any<CancellationToken>()).Returns(false);
+
+        var result = await _handler.Handle(new ActivateEvent.Command(5), CancellationToken.None);
+
+        Assert.False(result.Success);
+        Assert.Equal("Event not found", result.Message);
     }
 }
