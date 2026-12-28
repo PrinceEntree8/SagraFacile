@@ -33,7 +33,8 @@ public static class GetReservations
                 r.LastCalledAt.AsUtc(),
                 r.CallCount,
                 now - r.CreatedAt.AsUtc(),
-                r.LastCalledAt.HasValue ? now - r.LastCalledAt.Value.AsUtc() : null)).ToList();
+                r.LastCalledAt.HasValue ? now - r.LastCalledAt.Value.AsUtc() : null,
+                r.Version)).ToList();
 
             return new ReservationsDto(dtos, total);
         }

@@ -235,6 +235,8 @@
     private IDisposable? reservationStatusSubscription;
     private IDisposable? availableSeatsSubscription;
     private IDisposable? countersSubscription;
+    private IDisposable? connectionSubscription;
+    private SnapshotRefresher? refresher;
     private NewReservationModel newReservation = new();
     private ReservationDto? selectedReservation;
     private List<ReservationDto> reservations = [];
@@ -306,10 +308,19 @@
 
     private async Task InitializeSignalR()
     {
-        reservationStatusSubscription = ReservationRealtimeService.SubscribeReservationStatusChanged(async _ =>
+        refresher = new SnapshotRefresher(async () =>
         {
             await LoadReservations(currentFilter);
             await InvokeAsync(StateHasChanged);
+        });
+
+        reservationStatusSubscription = ReservationRealtimeService.SubscribeReservationStatusChanged(_ => refresher.RefreshAsync());
+
+        connectionSubscription = ReservationRealtimeService.SubscribeConnectionStateChanged(async state =>
+        {
+            // Recover the changes missed while offline.
+            if (state == ReservationConnectionState.Connected)
+                await refresher.RefreshAsync();
         });
 
         availableSeatsSubscription = ReservationRealtimeService.SubscribeAvailableSeatsUpdated(async seats =>
@@ -537,6 +548,8 @@
         reservationStatusSubscription?.Dispose();
         availableSeatsSubscription?.Dispose();
         countersSubscription?.Dispose();
+        connectionSubscription?.Dispose();
+        refresher?.Dispose();
         await Task.CompletedTask;
     }
 
@@ -550,7 +563,8 @@
 
     private Task OpenReservationEditModal(ReservationDto reservation)
     {
-        selectedReservation = reservation;
+        // A new instance makes the form start from the current values, even for the same reservation.
+        selectedReservation = reservation with { };
         return Task.CompletedTask;
     }
 

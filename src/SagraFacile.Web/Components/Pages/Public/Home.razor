@@ -5,7 +5,8 @@
 @using SagraFacile.Contracts.Reservations
 @using SagraFacile.WebClient.Components.Pages.Public
 @inject IMediator Mediator
-<HomeLive ActiveEventName="@activeEvent?.Name"
+<HomeLive EventId="@(activeEvent?.Id ?? 0)"
+          ActiveEventName="@activeEvent?.Name"
           InitialCalledEntries="@calledEntries"
           InitialLoadFailed="@initialLoadFailed" />
 

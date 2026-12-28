@@ -11,25 +11,45 @@ public sealed class ReservationRealtimeService : IReservationRealtimeService, IA
     private readonly HubConnection hubConnection;
 
     private readonly SemaphoreSlim startLock = new(1, 1);
-    private readonly StrongAsyncEvent<ReservationConnectionState> connectionStateChanged = new();
-    private readonly StrongAsyncEvent<ReservationStatusChangedNotification> reservationStatusChanged = new();
-    private readonly StrongAsyncEvent<int> availableSeatsUpdated = new();
-    private readonly StrongAsyncEvent<List<ReservationCounterDto>> countersUpdated = new();
+    private readonly StrongAsyncEvent<ReservationConnectionState> connectionStateChanged;
+    private readonly StrongAsyncEvent<ReservationStatusChangedNotification> reservationStatusChanged;
+    private readonly StrongAsyncEvent<int> availableSeatsUpdated;
+    private readonly StrongAsyncEvent<List<ReservationCounterDto>> countersUpdated;
+    private readonly ILogger<ReservationRealtimeService> logger;
+    private readonly CancellationTokenSource disposed = new();
     private bool lifecycleHandlersRegistered;
+    private bool restarting;
 
-    public ReservationRealtimeService(TokenStorageService tokenStorage, NavigationManager navigationManager)
+    public ReservationRealtimeService(
+        TokenStorageService tokenStorage,
+        NavigationManager navigationManager,
+        ILogger<ReservationRealtimeService> logger)
     {
+        this.logger = logger;
+        connectionStateChanged = new(logger);
+        reservationStatusChanged = new(logger);
+        availableSeatsUpdated = new(logger);
+        countersUpdated = new(logger);
+
         var hubUri = navigationManager.ToAbsoluteUri("/hubs/reservations");
         hubConnection = new HubConnectionBuilder()
             .WithUrl(hubUri, options =>
             {
                 options.AccessTokenProvider = () => tokenStorage.GetTokenAsync().AsTask();
             })
-            .WithAutomaticReconnect()
+            .WithAutomaticReconnect(new ReservationReconnectPolicy())
             .Build();
 
         RegisterLifecycleHandlers();
     }
+
+    public ReservationConnectionState ConnectionState => hubConnection.State switch
+    {
+        HubConnectionState.Connected => ReservationConnectionState.Connected,
+        HubConnectionState.Connecting => ReservationConnectionState.Connecting,
+        HubConnectionState.Reconnecting => ReservationConnectionState.Reconnecting,
+        _ => ReservationConnectionState.Disconnected
+    };
 
     public Task EnsureStartedAsync() => EnsureConnectedAsync();
 
@@ -65,18 +85,53 @@ public sealed class ReservationRealtimeService : IReservationRealtimeService, IA
                 try
                 {
                     await hubConnection.StartAsync();
-                    await connectionStateChanged.RaiseAsync(ReservationConnectionState.Connected);
                 }
                 catch
                 {
+                    // Automatic reconnection only covers connections that were established at least once.
+                    _ = RestartUntilConnectedAsync();
                     await connectionStateChanged.RaiseAsync(ReservationConnectionState.Disconnected);
                     throw;
                 }
+
+                await connectionStateChanged.RaiseAsync(ReservationConnectionState.Connected);
             }
         }
         finally
         {
             startLock.Release();
+        }
+    }
+
+    private async Task RestartUntilConnectedAsync()
+    {
+        if (restarting)
+            return;
+
+        restarting = true;
+        try
+        {
+            for (var attempt = 1; !disposed.IsCancellationRequested; attempt++)
+            {
+                await Task.Delay(ReservationReconnectPolicy.GetDelay(attempt), disposed.Token);
+                try
+                {
+                    await EnsureConnectedAsync();
+                    return;
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger.LogDebug(ex, "Realtime connection attempt {Attempt} failed.", attempt);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // The service was disposed.
+        }
+        finally
+        {
+            restarting = false;
         }
     }
 
@@ -93,7 +148,13 @@ public sealed class ReservationRealtimeService : IReservationRealtimeService, IA
 
         hubConnection.Reconnecting += _ => connectionStateChanged.RaiseAsync(ReservationConnectionState.Reconnecting);
         hubConnection.Reconnected += _ => connectionStateChanged.RaiseAsync(ReservationConnectionState.Connected);
-        hubConnection.Closed += _ => connectionStateChanged.RaiseAsync(ReservationConnectionState.Disconnected);
+        hubConnection.Closed += async error =>
+        {
+            logger.LogDebug(error, "Realtime connection closed.");
+            await connectionStateChanged.RaiseAsync(ReservationConnectionState.Disconnected);
+            if (!disposed.IsCancellationRequested)
+                _ = RestartUntilConnectedAsync();
+        };
     }
 
     private Task RegisterHandlersIfNeededAsync()
@@ -117,11 +178,12 @@ public sealed class ReservationRealtimeService : IReservationRealtimeService, IA
 
     public async ValueTask DisposeAsync()
     {
+        await disposed.CancelAsync();
         await hubConnection.DisposeAsync();
         startLock.Dispose();
     }
 
-    private sealed class StrongAsyncEvent<TPayload>
+    private sealed class StrongAsyncEvent<TPayload>(ILogger logger)
     {
         private readonly ConcurrentDictionary<Guid, Func<TPayload, Task>> handlers = new();
 
@@ -136,7 +198,15 @@ public sealed class ReservationRealtimeService : IReservationRealtimeService, IA
         {
             foreach (var entry in handlers)
             {
-                await entry.Value(payload);
+                try
+                {
+                    await entry.Value(payload);
+                }
+                catch (Exception ex)
+                {
+                    // One failing subscriber must not stop the others or look like a connection failure.
+                    logger.LogError(ex, "A realtime subscriber failed.");
+                }
             }
         }
 

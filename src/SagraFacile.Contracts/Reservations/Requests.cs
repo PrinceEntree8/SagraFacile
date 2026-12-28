@@ -14,4 +14,13 @@ public record CreateReservationRequest(
     bool PartyComplete = false
 );
 
-public record EditReservationRequest(string? CustomerName, int? PartySize, string? Notes, ReservationStatus? Status = null);
+/// <summary>
+/// Null fields are left unchanged. Version is the one the caller read: if the reservation has changed
+/// since then the edit is rejected. Without it, the last write wins.
+/// </summary>
+public record EditReservationRequest(
+    string? CustomerName,
+    int? PartySize,
+    string? Notes,
+    ReservationStatus? Status = null,
+    long? Version = null);

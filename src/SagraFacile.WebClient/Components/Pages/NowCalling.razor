@@ -111,7 +111,7 @@
     // ── State ──────────────────────────────────────────────────────────
 
     /// <summary>LIFO list of called reservations (newest first).</summary>
-    private readonly List<CalledEntry> calledEntries = [];
+    private IReadOnlyList<CalledEntry> calledEntries => feed?.Entries ?? [];
     private const int MaxEntries = 16;
 
     private ReservationConnectionState connectionState = ReservationConnectionState.Disconnected;
@@ -119,9 +119,9 @@
     private EventDto? activeEvent;
     private bool showCallCount;
 
-    private bool initialLoadFailed;
+    private bool initialLoadFailed => feed?.LoadFailed ?? false;
+    private CalledEntriesFeed? feed;
     private IDisposable? connectionSubscription;
-    private IDisposable? reservationSubscription;
 
     // ── Lifecycle ──────────────────────────────────────────────────────
 
@@ -133,102 +133,31 @@
             var options = await EventService.GetEventOptionsAsync(activeEvent.Id);
             showCallCount = options?.ShowCallCount ?? false;
 
+            connectionState = ReservationRealtimeService.ConnectionState;
             connectionSubscription = ReservationRealtimeService.SubscribeConnectionStateChanged(async state =>
             {
                 connectionState = state;
                 await InvokeAsync(StateHasChanged);
             });
 
-            // Pre-populate the list with reservations already in "Called" state
-            // so that the board shows the correct state when opened mid-event.
-            await LoadInitialCalledReservationsAsync(activeEvent.Id);
-            await InitializeSignalRAsync();
+            // Shows the reservations already in "Called" state, then keeps the board live.
+            var eventId = activeEvent.Id;
+            feed = new CalledEntriesFeed(
+                ReservationRealtimeService,
+                () => ReservationService.GetLastCalledReservationsAsync(eventId, MaxEntries),
+                () => InvokeAsync(StateHasChanged),
+                MaxEntries);
+            await feed.StartAsync();
         }
 
         isLoading = false;
     }
 
-    /// <summary>
-    /// Loads the most recent "Called" reservations from the database and
-    /// fills the LIFO list in descending order of LastCalledAt.
-    /// </summary>
-    private async Task LoadInitialCalledReservationsAsync(int eventId)
-    {
-        try
-        {
-            var reservations = await ReservationService.GetLastCalledReservationsAsync(eventId, MaxEntries);
-            calledEntries.Clear();
-            // Sort descending by LastCalledAt so the most recently called is first.
-            foreach (var r in reservations)
-            {
-                calledEntries.Add(new CalledEntry(
-                    r.Id,
-                    r.SequenceNumber,
-                    r.CustomerName,
-                    r.PartySize,
-                    r.CallCount));
-            }
-        }
-        catch
-        {
-            // Non-critical: the board still updates via live SignalR events.
-            // Record the failure so a debug message can be rendered if needed.
-            initialLoadFailed = true;
-        }
-    }
-
-    /// <summary>
-    /// Creates the SignalR connection, joins the "NOW_CALLING" group, and
-    /// registers the event listener for live reservation-called events.
-    /// </summary>
-    private async Task InitializeSignalRAsync()
-    {
-        try
-        {
-            await ReservationRealtimeService.EnsureStartedAsync();
-
-            reservationSubscription = ReservationRealtimeService.SubscribeReservationStatusChanged(async notification =>
-            {
-                // Listen for new reservation calls (LIFO prepend).
-                if (notification.NewStatus != ReservationStatus.Called)
-                {
-                    if (calledEntries.RemoveAll(e => e.Id == notification.ReservationId) == 0)
-                        return;
-                    
-                    await InvokeAsync(StateHasChanged);
-                    return;
-                }
-
-                var entry = new CalledEntry(
-                    notification.ReservationId,
-                    notification.SequenceNumber,
-                    notification.CustomerName,
-                    notification.PartySize,
-                    notification.CallCount ?? 0);
-
-                // Remove any existing entry for the same reservation (re-call scenario).
-                calledEntries.RemoveAll(e => e.Id == notification.ReservationId);
-
-                // Prepend the new call at the front (LIFO).
-                calledEntries.Insert(0, entry);
-
-                // Trim to the configured maximum.
-                if (calledEntries.Count > MaxEntries)
-                    calledEntries.RemoveRange(MaxEntries, calledEntries.Count - MaxEntries);
-
-                await InvokeAsync(StateHasChanged);
-            });
-        }
-        catch
-        {
-            // Keep the board usable even if the realtime hub is temporarily unavailable.
-        }
-    }
-
-    public async ValueTask DisposeAsync()
+    public ValueTask DisposeAsync()
     {
         connectionSubscription?.Dispose();
-        reservationSubscription?.Dispose();
+        feed?.Dispose();
+        return ValueTask.CompletedTask;
     }
 
     private string GetConnectionStatusClass() => connectionState switch

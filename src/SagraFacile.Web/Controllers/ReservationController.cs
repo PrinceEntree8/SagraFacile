@@ -39,7 +39,8 @@ public class ReservationController(IMediator mediator) : ControllerBase
                 r.LastCalledAt,
                 r.CallCount,
                 r.WaitingTime,
-                r.TimeSinceLastCall)).ToList(), result.TotalCount));
+                r.TimeSinceLastCall,
+                r.Version)).ToList(), result.TotalCount));
     }
 
     [HttpGet("last-called")]
@@ -154,7 +155,7 @@ public class ReservationController(IMediator mediator) : ControllerBase
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> Edit(int id, [FromBody] EditReservationRequest req, CancellationToken ct)
-        => Ok(await mediator.SendAsync(new EditReservation.Command(id, req.CustomerName, req.PartySize, req.Notes, req.Status), ct));
+        => Ok(await mediator.SendAsync(new EditReservation.Command(id, req.CustomerName, req.PartySize, req.Notes, req.Status, req.Version), ct));
 
     [HttpPost("{id:int}/party-complete")]
     [EndpointName("Reservations_MarkPartyComplete")]
