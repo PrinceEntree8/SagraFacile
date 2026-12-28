@@ -31,8 +31,8 @@ public class EventRepository : IEventRepository, IAsyncDisposable
         // Serializes activations across app instances; released when the transaction ends.
         if (_db.Database.IsNpgsql())
         {
-            await _db.Database.ExecuteSqlAsync(
-                $"SELECT pg_advisory_xact_lock(hashtext('event_activation'))",
+            await _db.Database.ExecuteSqlRawAsync(
+                "SELECT pg_advisory_xact_lock(hashtext('event_activation'))",
                 cancellationToken);
         }
 
