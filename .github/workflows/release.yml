@@ -76,8 +76,7 @@ jobs:
             -c Release \
             -r ${{ matrix.rid }} \
             --self-contained true \
-            /p:PublishSingleFile=true \
-            /p:UseAppHost=true \
+            /p:ReleaseSingleFile=true \
             -o publish/${{ matrix.rid }}
 
       - name: Collect config files

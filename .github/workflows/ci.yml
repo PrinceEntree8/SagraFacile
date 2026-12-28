@@ -31,6 +31,20 @@ jobs:
       - name: Run tests
         run: dotnet test --no-build -c Release --logger "console;verbosity=normal"
 
+      # Same commands as release.yml, so that a broken release build is found before publishing.
+      - name: Validate release executables
+        run: |
+          for rid in linux-x64 win-x64; do
+            dotnet publish src/SagraFacile.Web/SagraFacile.Web.csproj \
+              -c Release \
+              -r "$rid" \
+              --self-contained true \
+              /p:ReleaseSingleFile=true \
+              -o "/tmp/release-$rid"
+          done
+          test -x /tmp/release-linux-x64/SagraFacile.Web
+          test -f /tmp/release-win-x64/SagraFacile.Web.exe
+
       - name: Validate Aspire manifest
         run: |
           dotnet run --project src/SagraFacile.AppHost/SagraFacile.AppHost.csproj \
