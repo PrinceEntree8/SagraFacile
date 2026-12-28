@@ -12,6 +12,12 @@ public enum ReservationConnectionState
 
 public interface IReservationRealtimeService
 {
+    ReservationConnectionState ConnectionState { get; }
+
+    /// <summary>
+    /// Connects if needed. Throws if the first attempt fails, but keeps retrying in the background:
+    /// subscribe to the connection state to know when it succeeds.
+    /// </summary>
     Task EnsureStartedAsync();
     Task NotifyAvailableSeatsUpdatedAsync(int seats);
     IDisposable SubscribeConnectionStateChanged(Func<ReservationConnectionState, Task> handler);

@@ -1,6 +1,5 @@
 @using Microsoft.Extensions.Localization
 @using SagraFacile.Contracts.Reservations
-@using SagraFacile.Domain.Features.Reservations;
 @using SagraFacile.WebClient.Feature.Reservation
 @inject IStringLocalizer<SharedResource> L
 @inject IReservationService ReservationService
@@ -19,9 +18,9 @@
                 {
                     <div class="alert alert-danger">@_saveError</div>
                 }
-                @if (_editReservation is not null)
+                @if (_current is not null)
                 {
-                    <EditReservationForm Reservation="Reservation" OnSave="SaveReservationAsync"/>
+                    <EditReservationForm Reservation="_current" OnSave="SaveReservationAsync"/>
                 }
             </div>
                 
@@ -49,49 +48,58 @@
         get;
         set
         {
+            // Parameters are set again on every parent render.
+            if (ReferenceEquals(field, value))
+                return;
+
             field = value;
-            _editReservation = value is not null
-                ? new EditReservationModel()
-                {
-                    Id = value.Id,
-                    CustomerName = value.CustomerName,
-                    Notes = value.Notes ?? string.Empty,
-                    PartySize = value.PartySize,
-                    Status = value.Status
-                }
-                : new EditReservationModel();
+            _current = value;
+            _saveError = null;
         }
     }
 
-    private EditReservationModel? _editReservation;
+    /// <summary>The values the form was filled with, which the edit is compared to.</summary>
+    private ReservationDto? _current;
     private string? _saveError;
 
     private async Task SaveReservationAsync(EditReservationModel reservation)
     {
 
-        if (Reservation is null)
-        {
+        if (_current is not { } original)
             return;
-        }
-        
+
         var result = await ReservationService.EditAsync(
-            Reservation.Id,
-            new EditReservationRequest(
-                CustomerName: reservation.CustomerName,
-                PartySize: reservation.PartySize,
-                Notes: reservation.Notes,
-                Status: Enum.Parse<ReservationStatus>(reservation.Status)
-            ),
-            CancellationToken.None);
+            original.Id, reservation.ToRequest(original), CancellationToken.None);
 
         if (!result.Success)
         {
-            _saveError = result.Message ?? L["Common_Error"];
+            _saveError = await TryLoadLatestAsync(original)
+                ? L["ReservationEdit_Conflict"]
+                : result.Message ?? L["Common_Error"];
             return;
         }
 
+        _current = result.Reservation ?? _current;
         _saveError = null;
         await JS.InvokeVoidAsync("bootstrapHelpers.hideModal", Id);
+    }
+
+    /// <summary>Shows the latest values if the reservation has changed since the form was filled.</summary>
+    private async Task<bool> TryLoadLatestAsync(ReservationDto original)
+    {
+        try
+        {
+            var latest = await ReservationService.GetReservationAsync(original.Id);
+            if (latest.Version == original.Version)
+                return false;
+
+            _current = latest;
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
 }

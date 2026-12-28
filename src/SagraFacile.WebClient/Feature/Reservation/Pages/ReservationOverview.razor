@@ -69,6 +69,8 @@ else
 
 @code {
     private IDisposable? reservationStatusSubscription;
+    private IDisposable? connectionSubscription;
+    private SnapshotRefresher? refresher;
     private EventDto? activeEvent;
     private SortedDictionary<int, ReservationDto> sortedReservations = new();
     private ReservationDto? selectedReservation;
@@ -100,6 +102,11 @@ else
         var filter = showVoided ? nameof(ReservationStatusFilter.All) : nameof(ReservationStatusFilter.Active);
         var result = await ReservationService.GetReservationsAsync(activeEvent.Id, filter, 1, 1000);
         sortedReservations = new(result.Reservations.ToDictionary(r => r.Id, r => r));
+
+        if (selectedReservation is not null
+            && sortedReservations.TryGetValue(selectedReservation.Id, out var current)
+            && current.Version != selectedReservation.Version)
+            selectedReservation = current;
     }
 
     private async Task OnShowVoidedChangedAsync()
@@ -110,8 +117,23 @@ else
 
     private async Task InitializeSignalRAsync()
     {
+        refresher = new SnapshotRefresher(async () =>
+        {
+            await LoadReservationsAsync();
+            await InvokeAsync(StateHasChanged);
+        });
+
+        connectionSubscription = ReservationRealtimeService.SubscribeConnectionStateChanged(async state =>
+        {
+            // Recover the changes missed while offline.
+            if (state == ReservationConnectionState.Connected)
+                await refresher.RefreshAsync();
+        });
+
         reservationStatusSubscription = ReservationRealtimeService.SubscribeReservationStatusChanged(async r =>
         {
+            refresher.NotifyChanged();
+
             switch (r.NewStatus)
             {
                 case ReservationStatus.Waiting:
@@ -136,6 +158,10 @@ else
             }
 
             await InvokeAsync(StateHasChanged);
+
+            // Notifications carry neither notes nor version, which the edit form needs.
+            if (selectedReservation?.Id == r.ReservationId)
+                await RefreshSelectedAsync();
         });
 
         try
@@ -148,10 +174,36 @@ else
         }
     }
 
-    private void SelectReservation(ReservationDto reservation)
+    private async Task SelectReservation(ReservationDto reservation)
     {
-        selectedReservation = reservation;
+        // A new instance makes the edit form start from the current values, even for the same reservation.
+        selectedReservation = reservation with { };
         StateHasChanged();
+        await RefreshSelectedAsync();
+    }
+
+    private async Task RefreshSelectedAsync()
+    {
+        if (selectedReservation is not { Id: var id } previous)
+            return;
+
+        try
+        {
+            var latest = await ReservationService.GetReservationAsync(id);
+            if (sortedReservations.ContainsKey(id))
+                sortedReservations[id] = latest;
+
+            // Replacing the instance resets the edit form, so only do it when something changed.
+            if (selectedReservation?.Id == id
+                && (latest.Version != previous.Version || latest.Notes != previous.Notes))
+                selectedReservation = latest;
+
+            await InvokeAsync(StateHasChanged);
+        }
+        catch
+        {
+            // Keep the known values: the server rejects an edit based on an outdated version.
+        }
     }
 
     private async Task CallReservationAsync(int id)
@@ -218,7 +270,8 @@ else
             calledAt,
             calledAt is null ? 0 : 1,
             TimeSpan.Zero,
-            calledAt is null ? null : TimeSpan.Zero);
+            calledAt is null ? null : TimeSpan.Zero,
+            Version: 0);
     }
 
     private void PatchReservationStatus(ReservationStatusChangedNotification r)
@@ -262,6 +315,8 @@ else
     public async ValueTask DisposeAsync()
     {
         reservationStatusSubscription?.Dispose();
+        connectionSubscription?.Dispose();
+        refresher?.Dispose();
         await Task.CompletedTask;
     }
 

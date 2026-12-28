@@ -12,7 +12,8 @@ public record ReservationDto(
     DateTime? LastCalledAt,
     int CallCount,
     TimeSpan WaitingTime,
-    TimeSpan? TimeSinceLastCall);
+    TimeSpan? TimeSinceLastCall,
+    long Version);
     
 public record ReservationsDto(List<ReservationDto> Reservations, int TotalCount);
 

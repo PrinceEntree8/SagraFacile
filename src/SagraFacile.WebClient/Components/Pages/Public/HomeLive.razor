@@ -26,7 +26,7 @@
             </a>
         </div>
 
-        @if (InitialLoadFailed)
+        @if (feed?.LoadFailed ?? InitialLoadFailed)
         {
             <div class="alert alert-warning" role="alert">
                 @L["NowCalling_LoadWarning"]
@@ -75,6 +75,9 @@
 
 @code {
     [Parameter]
+    public int EventId { get; set; }
+
+    [Parameter]
     public string? ActiveEventName { get; set; }
 
     [Parameter]
@@ -83,64 +86,27 @@
     [Parameter]
     public bool InitialLoadFailed { get; set; }
 
-    private readonly List<CalledEntry> calledEntries = [];
-    private IDisposable? reservationSubscription;
-
-    protected override void OnParametersSet()
-    {
-        calledEntries.Clear();
-        calledEntries.AddRange(InitialCalledEntries);
-    }
+    private IReadOnlyList<CalledEntry> calledEntries => feed?.Entries ?? InitialCalledEntries;
+    private CalledEntriesFeed? feed;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender && ActiveEventName is not null)
-        {
-            await InitializeSignalRAsync();
-        }
-    }
+        if (!firstRender || ActiveEventName is null)
+            return;
 
-    private async Task InitializeSignalRAsync()
-    {
-        try
-        {
-            var realtimeService = Services.GetRequiredService<IReservationRealtimeService>();
-            await realtimeService.EnsureStartedAsync();
-
-            reservationSubscription = realtimeService.SubscribeReservationStatusChanged(async notification =>
-            {
-                if (notification.NewStatus != ReservationStatus.Called)
-                {
-                    calledEntries.RemoveAll(entry => entry.Id == notification.ReservationId);
-                }
-                else
-                {
-                    var entry = new CalledEntry(
-                        notification.ReservationId,
-                        notification.SequenceNumber,
-                        notification.CustomerName,
-                        notification.PartySize,
-                        notification.CallCount ?? 0);
-
-                    calledEntries.RemoveAll(existing => existing.Id == entry.Id);
-                    calledEntries.Insert(0, entry);
-                    if (calledEntries.Count > 10)
-                    {
-                        calledEntries.RemoveRange(10, calledEntries.Count - 10);
-                    }
-                }
-
-                await InvokeAsync(StateHasChanged);
-            });
-        }
-        catch
-        {
-            // Keep the page usable if the realtime hub is temporarily unavailable.
-        }
+        // Resolved here because these services are not available while prerendering on the server.
+        var reservationService = Services.GetRequiredService<IReservationService>();
+        feed = new CalledEntriesFeed(
+            Services.GetRequiredService<IReservationRealtimeService>(),
+            () => reservationService.GetLastCalledReservationsAsync(EventId, 10),
+            () => InvokeAsync(StateHasChanged),
+            maxEntries: 10,
+            initialEntries: InitialCalledEntries);
+        await feed.StartAsync();
     }
 
     public void Dispose()
     {
-        reservationSubscription?.Dispose();
+        feed?.Dispose();
     }
 }

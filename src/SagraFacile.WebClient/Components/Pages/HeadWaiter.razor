@@ -229,6 +229,8 @@
 
 @code {
     private IDisposable? reservationStatusSubscription;
+    private IDisposable? connectionSubscription;
+    private SnapshotRefresher? refresher;
     private IReadOnlyList<ReservationMatchDto> bestFitResults = [];
     private int coverCountForSearch = 0;
     private int availableSeatsToAnnounce = 0;
@@ -262,13 +264,22 @@
 
     private async Task InitializeSignalR()
     {
-        reservationStatusSubscription = ReservationRealtimeService.SubscribeReservationStatusChanged(async _ =>
+        refresher = new SnapshotRefresher(async () =>
         {
             if (coverCountForSearch > 0)
                 await SearchBestFit();
             else
                 await LoadAllCalledReservations();
             await InvokeAsync(StateHasChanged);
+        });
+
+        reservationStatusSubscription = ReservationRealtimeService.SubscribeReservationStatusChanged(_ => refresher.RefreshAsync());
+
+        connectionSubscription = ReservationRealtimeService.SubscribeConnectionStateChanged(async state =>
+        {
+            // Recover the changes missed while offline.
+            if (state == ReservationConnectionState.Connected)
+                await refresher.RefreshAsync();
         });
 
         try
@@ -448,6 +459,8 @@
     public async ValueTask DisposeAsync()
     {
         reservationStatusSubscription?.Dispose();
+        connectionSubscription?.Dispose();
+        refresher?.Dispose();
         await Task.CompletedTask;
     }
 

@@ -63,17 +63,12 @@
         get;
         set
         {
+            // Parameters are set again on every parent render: keep what the user is typing.
+            if (ReferenceEquals(field, value))
+                return;
+
             field = value;
-            _editReservation = value is not null
-                ? new EditReservationModel()
-                {
-                    Id = value.Id,
-                    CustomerName = value.CustomerName,
-                    Notes = value.Notes ?? string.Empty,
-                    PartySize = value.PartySize,
-                    Status = value.Status
-                }
-                : new EditReservationModel();
+            _editReservation = value is not null ? EditReservationModel.From(value) : new EditReservationModel();
         }
     }
 

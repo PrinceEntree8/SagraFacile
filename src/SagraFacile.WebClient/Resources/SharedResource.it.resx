@@ -428,6 +428,7 @@
   <data name="MenuAppearance_HtmlHint" xml:space="preserve">
     <value>Supporta HTML.</value>
   </data>
+  <data name="ReservationEdit_Conflict" xml:space="preserve"><value>Nel frattempo la prenotazione è stata modificata da un altro utente. Il modulo mostra ora i dati aggiornati: ripeti la modifica e salva.</value></data>
   <data name="ReservationEdit_ModalTitle" xml:space="preserve">
     <value>Modifica prenotazione</value>
   </data>

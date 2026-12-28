@@ -21,6 +21,7 @@ internal static class ReservationDtoMapper
             reservation.LastCalledAt.AsUtc(),
             reservation.CallCount,
             now - reservation.CreatedAt.AsUtc(),
-            reservation.LastCalledAt.HasValue ? now - reservation.LastCalledAt.Value.AsUtc() : null);
+            reservation.LastCalledAt.HasValue ? now - reservation.LastCalledAt.Value.AsUtc() : null,
+            reservation.Version);
     }
 }

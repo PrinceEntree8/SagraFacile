@@ -15,7 +15,8 @@ public static class EditReservation
         string? CustomerName = null,
         int? PartySize = null,
         string? Notes = null,
-        ReservationStatus? Status = null
+        ReservationStatus? Status = null,
+        long? Version = null
     ) : ICommand<ReservationCommandResponse>;
 
     public class Validator : AbstractValidator<Command>
@@ -51,6 +52,10 @@ public static class EditReservation
                 return new ReservationCommandResponse(false, null, "Failed to update reservation");
             }
             
+            // The caller edited an outdated copy: applying it could undo a newer change.
+            if (command.Version.HasValue && command.Version.Value != reservation.Version)
+                return new ReservationCommandResponse(false, null, "This reservation was modified by another user. Please refresh and try again.");
+
             var oldStatus = reservation.Status;
 
             if (command.PartySize.HasValue)

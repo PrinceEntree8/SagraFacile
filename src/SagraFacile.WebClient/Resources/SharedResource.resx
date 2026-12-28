@@ -433,6 +433,7 @@
     <data name="MenuAppearance_HtmlHint" xml:space="preserve">
     <value>Supports HTML.</value>
   </data>
+    <data name="ReservationEdit_Conflict" xml:space="preserve"><value>Someone else changed this reservation in the meantime. The form now shows the latest values: redo your change and save.</value></data>
     <data name="ReservationEdit_ModalTitle" xml:space="preserve">
     <value>Edit Reservation</value>
   </data>

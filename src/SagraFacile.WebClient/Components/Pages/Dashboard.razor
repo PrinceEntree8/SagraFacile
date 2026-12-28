@@ -8,7 +8,7 @@
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @inject IEventService EventService
 @inject IReservationService ReservationService
-@inject IServiceProvider Services
+@inject IReservationRealtimeService ReservationRealtimeService
 @inject ToastService ToastService
 @inject IStringLocalizer<SharedResource> L
 @implements IDisposable
@@ -198,9 +198,9 @@
     private bool isAdmin;
     private bool isSupervisoreOrAbove;
     private bool isCassiereOrAbove;
-    private readonly List<CalledEntry> calledEntries = [];
-    private bool initialLoadFailed;
-    private IDisposable? reservationSubscription;
+    private IReadOnlyList<CalledEntry> calledEntries => feed?.Entries ?? [];
+    private bool initialLoadFailed => feed?.LoadFailed ?? false;
+    private CalledEntriesFeed? feed;
 
     protected override async Task OnInitializedAsync()
     {
@@ -214,73 +214,29 @@
         try
         {
             activeEvent = await EventService.GetActiveEventAsync();
-            if (activeEvent is not null)
-            {
-                var lastCalled = await ReservationService.GetLastCalledReservationsAsync(activeEvent.Id, 10);
-                calledEntries.AddRange(lastCalled);
-            }
         }
         catch
         {
-            initialLoadFailed = true;
+            // The page is still usable without the active event.
         }
-    }
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (firstRender && activeEvent is not null)
-        {
-            await InitializeSignalRAsync();
-        }
-    }
+        if (activeEvent is null)
+            return;
 
-    private async Task InitializeSignalRAsync()
-    {
-        try
-        {
-            var realtimeService = Services.GetRequiredService<IReservationRealtimeService>();
-            await realtimeService.EnsureStartedAsync();
-
-            reservationSubscription = realtimeService.SubscribeReservationStatusChanged(async notification =>
-            {
-                if (notification.NewStatus != ReservationStatus.Called)
-                {
-                    calledEntries.RemoveAll(entry => entry.Id == notification.ReservationId);
-                }
-                else
-                {
-                    var entry = new CalledEntry(
-                        notification.ReservationId,
-                        notification.SequenceNumber,
-                        notification.CustomerName,
-                        notification.PartySize,
-                        notification.CallCount ?? 0);
-
-                    calledEntries.RemoveAll(existing => existing.Id == entry.Id);
-                    calledEntries.Insert(0, entry);
-                    if (calledEntries.Count > 10)
-                    {
-                        calledEntries.RemoveRange(10, calledEntries.Count - 10);
-                    }
-
-                    await InvokeAsync(() =>
-                    {
-                        ToastService.Notify(new ToastMessage(
-                            ToastType.Info,
-                            string.Format(L["Dashboard_NewCall"], entry.CustomerName, entry.PartySize)));
-                    });
-                }
-
-                await InvokeAsync(StateHasChanged);
-            });
-        }
-        catch
-        {
-        }
+        var eventId = activeEvent.Id;
+        feed = new CalledEntriesFeed(
+            ReservationRealtimeService,
+            () => ReservationService.GetLastCalledReservationsAsync(eventId, 10),
+            () => InvokeAsync(StateHasChanged),
+            maxEntries: 10,
+            onCalled: entry => ToastService.Notify(new ToastMessage(
+                ToastType.Info,
+                string.Format(L["Dashboard_NewCall"], entry.CustomerName, entry.PartySize))));
+        await feed.StartAsync();
     }
 
     public void Dispose()
     {
-        reservationSubscription?.Dispose();
+        feed?.Dispose();
     }
 }
