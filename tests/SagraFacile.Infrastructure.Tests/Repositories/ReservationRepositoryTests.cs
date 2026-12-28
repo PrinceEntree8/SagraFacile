@@ -1,4 +1,5 @@
 using NSubstitute;
+using SagraFacile.Application.Exceptions;
 using SagraFacile.Application.Interfaces;
 using SagraFacile.Domain.Features.Reservations;
 using SagraFacile.Infrastructure.Repositories;
@@ -320,5 +321,33 @@ public class ReservationRepositoryTests
         Assert.Equal(1, total);
         Assert.Single(items);
         Assert.Equal(ReservationStatus.Seated, items[0].Status);
+    }
+
+    [Fact]
+    public async Task SaveChangesAsync_StaleReservation_ThrowsAndKeepsTheFirstChange()
+    {
+        using var factory = new TestDbContextFactory();
+        var reservation = new Reservation { EventId = EventId1, SequenceNumber = 1, CustomerName = "Mario", PartySize = 4, Status = ReservationStatus.Called };
+        await using (var setup = factory.CreateDbContext())
+        {
+            setup.Reservations.Add(reservation);
+            await setup.SaveChangesAsync();
+        }
+
+        await using var first = new ReservationRepository(factory, Substitute.For<IReservationNotifier>());
+        await using var second = new ReservationRepository(factory, Substitute.For<IReservationNotifier>());
+        var seated = await first.GetByIdAsync(reservation.Id, CancellationToken.None);
+        var voided = await second.GetByIdAsync(reservation.Id, CancellationToken.None);
+
+        seated!.Status = ReservationStatus.Seated;
+        await first.SaveChangesAsync(CancellationToken.None);
+        voided!.Status = ReservationStatus.Voided;
+
+        await Assert.ThrowsAsync<RepositoryConcurrencyException>(() => second.SaveChangesAsync(CancellationToken.None));
+
+        await using var db = factory.CreateDbContext();
+        var stored = db.Reservations.Single(r => r.Id == reservation.Id);
+        Assert.Equal(ReservationStatus.Seated, stored.Status);
+        Assert.Equal(1, stored.Version);
     }
 }

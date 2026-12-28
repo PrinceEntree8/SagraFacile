@@ -1,4 +1,5 @@
 using FluentValidation;
+using SagraFacile.Application.Exceptions;
 using SagraFacile.Application.Infrastructure.CQRS;
 using SagraFacile.Application.Interfaces;
 using SagraFacile.Contracts.Reservations;
@@ -72,8 +73,16 @@ public static class EditReservation
                 reservation.CustomerName = command.CustomerName;
             }
             
-            await repository.SaveChangesAsync(cancellationToken);
+            try
+            {
+                await repository.SaveChangesAsync(cancellationToken);
+            }
+            catch (RepositoryConcurrencyException)
+            {
+                return new ReservationCommandResponse(false, null, "This reservation was modified by another user. Please refresh and try again.");
+            }
             
+            // The change is committed: notify even if the caller has disconnected.
             notifier.EnqueueStatusChangedAsync(new ReservationStatusChangedNotification(
                 reservation.Id,
                 reservation.SequenceNumber,
@@ -82,15 +91,15 @@ public static class EditReservation
                 NewStatus: reservation.Status,
                 OldStatus: oldStatus,
                 CallCount: reservation.CallCount
-            ), cancellationToken).Forget();
+            ), CancellationToken.None).Forget();
 
-            var counters = (await repository.GetCountersAsync(reservation.EventId, cancellationToken))
+            var counters = (await repository.GetCountersAsync(reservation.EventId, CancellationToken.None))
                 .Select(x => new ReservationCounterDto(x.Status, x.Count, x.TotalPeople))
                 .ToList();
             
             notifier.EnqueueCountersUpdatedAsync(
                 new CountersUpdatedNotification(counters),
-                cancellationToken).Forget();
+                CancellationToken.None).Forget();
             
             return new ReservationCommandResponse(true, ReservationDtoMapper.Map(reservation),
                 $"Reservation {reservation.Id} has been updated");

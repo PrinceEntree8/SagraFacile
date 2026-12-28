@@ -3,6 +3,7 @@ using SagraFacile.Application.Exceptions;
 using SagraFacile.Application.Infrastructure.CQRS;
 using SagraFacile.Application.Interfaces;
 using SagraFacile.Contracts.Reservations;
+using SagraFacile.Domain.Extensions;
 using SagraFacile.Domain.Features.Reservations;
 
 namespace SagraFacile.Application.Features.Reservations;
@@ -75,7 +76,8 @@ public static class CallAndSeatReservation
                 return new ReservationCommandResponse(false, null, "This reservation was modified by another user. Please refresh and try again.");
             }
 
-            await notifier.EnqueueStatusChangedAsync(new ReservationStatusChangedNotification(
+            // The change is committed: notify even if the caller has disconnected.
+            notifier.EnqueueStatusChangedAsync(new ReservationStatusChangedNotification(
                 reservation.Id,
                 reservation.SequenceNumber,
                 reservation.CustomerName,
@@ -83,14 +85,14 @@ public static class CallAndSeatReservation
                 NewStatus: ReservationStatus.Seated,
                 OldStatus: oldStatus,
                 CallCount: null
-            ), cancellationToken);
+            ), CancellationToken.None).Forget();
 
-            var counters = (await repository.GetCountersAsync(reservation.EventId, cancellationToken))
+            var counters = (await repository.GetCountersAsync(reservation.EventId, CancellationToken.None))
                 .Select(x => new ReservationCounterDto(x.Status, x.Count, x.TotalPeople))
                 .ToList();
-            await notifier.EnqueueCountersUpdatedAsync(
+            notifier.EnqueueCountersUpdatedAsync(
                 new CountersUpdatedNotification(counters),
-                cancellationToken).ConfigureAwait(false);
+                CancellationToken.None).Forget();
 
             return new ReservationCommandResponse(true, ReservationDtoMapper.Map(reservation),
                 $"Reservation {reservation.SequenceNumber} ({reservation.CustomerName}, party of {reservation.PartySize}) seated successfully");

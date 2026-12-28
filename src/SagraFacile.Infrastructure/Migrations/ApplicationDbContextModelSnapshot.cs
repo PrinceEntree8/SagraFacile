@@ -199,6 +199,11 @@ namespace SagraFacile.Infrastructure.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("IsActive")
+                        .IsUnique()
+                        .HasDatabaseName("IX_Events_SingleActive")
+                        .HasFilter("\"IsActive\"");
+
                     b.ToTable("Events");
                 });
 
